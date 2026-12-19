@@ -13,10 +13,11 @@ Algoritmaların hepsi otomat.py içindedir; bu dosya yalnızca sonuçları çize
 import math
 import sys
 import tkinter as tk
+from tkinter import font as tkfont
 from collections import deque
 from tkinter import ttk
 
-from otomat import EPS, RegexHatasi, eps_kapanis, hareket, hepsini_kur, kume_yaz, tuzak_durumlari
+from otomat import EPS, RegexHatasi, ayirt_eden_kelime, eps_kapanis, hareket, hepsini_kur, kume_yaz, tuzak_durumlari
 
 GRUP_REGEX = "b+(b|(ca)*c)?"
 GRUP_KELIMELERI = ["ε", "b", "bbb", "bc", "bbcac", "c", "bca", "bcb"]
@@ -30,17 +31,32 @@ HAZIR_IFADELER = [
     "(a|ε)b+",
 ]
 
-ZEMIN = "#ffffff"
-MUREKKEP = "#10131a"
-SOLUK = "#9aa0aa"
-KIRMIZI = "#c1121f"
-MAVI = "#0b4f8a"
-ACIK_MAVI = "#dbe8f5"
-ACIK_KIRMIZI = "#f8dadc"
-DENK = "#fff0b3"
-TUZAK_ZEMIN = "#f3f4f6"
-YAZI = "Segoe UI"
-KOD = "Consolas"
+# Palet: lacivert-mor başlık, beyaz kartlar, mor vurgu, zümrüt (kabul), gül (red)
+ARKA = "#eef1f7"          # pencere zemini
+ZEMIN = "#ffffff"         # kart / çizim zemini
+HEADER = "#1e1b4b"        # üst şerit
+CIZGI = "#dbe1ec"         # ince kenarlıklar
+MUREKKEP = "#0f172a"
+ORTA = "#475569"          # ikincil yazı
+SOLUK = "#94a3b8"
+KENAR = "#64748b"         # ok / kenar rengi
+MAVI = "#4f46e5"          # ana vurgu (indigo)
+KOYU_MAVI = "#4338ca"
+ACIK_MAVI = "#e0e7ff"
+AKTIF = "#4f46e5"         # simülasyonda aktif durum
+AKTIF_HALE = "#c7d2fe"
+YESIL = "#059669"         # kabul
+ACIK_YESIL = "#d1fae5"
+KIRMIZI = "#e11d48"       # red / hata
+ACIK_KIRMIZI = "#ffe4e9"
+DENK = "#fef3c7"
+TUZAK_ZEMIN = "#f1f5f9"
+if sys.platform == "win32":
+    YAZI, KOD = "Segoe UI", "Consolas"
+elif sys.platform == "darwin":
+    YAZI, KOD = "Helvetica Neue", "Menlo"
+else:
+    YAZI, KOD = "DejaVu Sans", "DejaVu Sans Mono"
 
 
 # ---------------------------------------------------------------------------
@@ -49,6 +65,11 @@ KOD = "Consolas"
 #   2. Kalan kenarlarda en uzun yola göre katman (sütun) ata
 #   3. Her sütunda düğümleri, öncüllerinin ortalama yüksekliğine göre sırala
 # ---------------------------------------------------------------------------
+
+def etiket_adi_(u):
+    """Bir düğümün tuval etiketi (ipucu bağlamak için)."""
+    return f"n{u}"
+
 
 def yerlesim(dugumler, kenarlar, bas, dx, dy):
     cikis = {u: [] for u in dugumler}
@@ -69,7 +90,7 @@ def yerlesim(dugumler, kenarlar, bas, dx, dy):
                 dfs(v)
         renk[u] = 2
 
-    sys.setrecursionlimit(max(1000, 4 * len(dugumler) + 100))
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 4 * len(dugumler) + 100))  # asla düşürme
     dfs(bas)
     for u in dugumler:
         if renk[u] == 0:
@@ -123,7 +144,7 @@ class GrafPanel(ttk.Frame):
     def __init__(self, master, app, dx=130, dy=100):
         super().__init__(master)
         self.app, self.dx, self.dy = app, dx, dy
-        self.c = tk.Canvas(self, bg=ZEMIN, highlightthickness=0)
+        self.c = tk.Canvas(self, bg=ZEMIN, highlightthickness=0)   # kart içinde, çerçevesiz
         ys = ttk.Scrollbar(self, orient="vertical", command=self.c.yview)
         xs = ttk.Scrollbar(self, orient="horizontal", command=self.c.xview)
         self.c.configure(xscrollcommand=xs.set, yscrollcommand=ys.set)
@@ -134,10 +155,13 @@ class GrafPanel(ttk.Frame):
         self.columnconfigure(0, weight=1)
 
         self.model = None
+        self.son = None
         self.vurgu_d, self.vurgu_k = set(), set()
         self.zoom = 1.0
         self.c.bind("<Configure>", lambda e: self.ciz())
-        self.c.bind("<MouseWheel>", self.tekerlek)
+        self.c.bind("<MouseWheel>", self.tekerlek)          # Windows / macOS
+        self.c.bind("<Button-4>", lambda e: self.tekerlek(e, 1))    # Linux yukarı
+        self.c.bind("<Button-5>", lambda e: self.tekerlek(e, -1))   # Linux aşağı
         self.c.bind("<ButtonPress-1>", lambda e: self.c.scan_mark(e.x, e.y))
         self.c.bind("<B1-Motion>", lambda e: self.c.scan_dragto(e.x, e.y, gain=1))
 
@@ -153,8 +177,9 @@ class GrafPanel(ttk.Frame):
         self.vurgu_d, self.vurgu_k = set(dugumler), set(kenarlar)
         self.ciz()
 
-    def tekerlek(self, e):
-        self.zoom = max(0.3, min(4.0, self.zoom * (1.12 if e.delta > 0 else 1 / 1.12)))
+    def tekerlek(self, e, yon=None):
+        yon = yon if yon is not None else (1 if e.delta > 0 else -1)
+        self.zoom = max(0.3, min(4.0, self.zoom * (1.12 if yon > 0 else 1 / 1.12)))
         self.ciz()
 
     def sigdir(self):
@@ -166,6 +191,7 @@ class GrafPanel(ttk.Frame):
     def ciz(self):
         c = self.c
         c.delete("all")
+        self.son = None
         if not self.model:
             return
         dugumler, kenarlar, bas, konum, geri, katman = self.model
@@ -188,92 +214,201 @@ class GrafPanel(ttk.Frame):
         efont = (YAZI, -max(10, round(13 * s)), "bold")
         ok = (max(6, 11 * s), max(7, 13 * s), max(3, 5 * s))
         tuzaklar = {d["id"] for d in dugumler if d["tuzak"]}
+        yer = {d["id"]: P(d["id"]) for d in dugumler}
+        olcu = tkfont.Font(font=efont)
 
-        def etiket(x, y, metin, renk):
-            t = c.create_text(x, y, text=metin, fill=renk, font=efont)
-            x1, y1, x2, y2 = c.bbox(t)
-            r = c.create_rectangle(x1 - 2, y1, x2 + 2, y2, fill=ZEMIN, outline="")
-            c.tag_lower(r, t)
+        def egri(p0, k, p1, n=28):
+            """İkinci derece Bézier örnekleri (çizim ve çarpışma denetimi aynı noktaları kullanır)."""
+            return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * k[0] + t * t * p1[0],
+                     (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * k[1] + t * t * p1[1])
+                    for t in (i / n for i in range(n + 1))]
 
-        # Kenarlar
-        for (u, v), etiketler in kenarlar.items():
-            on = (u, v) in self.vurgu_k
-            soluk = v in tuzaklar and not on
-            renk = KIRMIZI if on else (SOLUK if soluk else MUREKKEP)
-            kal = max(1, (3.2 if on else 1.5) * s)
-            metin = ",".join(etiketler)
-            x, y = P(u)
+        def kirp(p, k):
+            """p merkezli düğümün kenarından, k noktasına doğru çıkış noktası."""
+            ux, uy = k[0] - p[0], k[1] - p[1]
+            d = math.hypot(ux, uy) or 1
+            return p[0] + ux / d * R, p[1] + uy / d * R
+
+        def yol(u, v, k):
+            return egri(kirp(yer[u], k), k, kirp(yer[v], k))
+
+        def temiz(noktalar, u, v):
+            """Eğri, u ve v dışındaki hiçbir düğüme değmiyor mu?"""
+            for w, (wx, wy) in yer.items():
+                if w in (u, v):
+                    continue
+                for px, py in noktalar[2:-2]:
+                    if math.hypot(px - wx, py - wy) < R + 7 * s:
+                        return False
+            return True
+
+        # --- Kenar geometrisi: düğümlerin içinden geçmeyen ilk eğriyi seç -------------
+        egriler = {}       # (u, v) -> (kontrol noktası, örnek noktalar)
+        for (u, v) in kenarlar:
             if u == v:
-                c.create_line(x - 0.55 * R, y - 0.85 * R, x - 1.2 * R, y - 2.8 * R,
-                              x + 1.2 * R, y - 2.8 * R, x + 0.55 * R, y - 0.85 * R,
-                              smooth=True, arrow="last", arrowshape=ok, width=kal, fill=renk)
-                etiket(x, y - 2.45 * R, metin, renk)
                 continue
-            qx, qy = P(v)
+            x, y = yer[u]
+            qx, qy = yer[v]
             ddx, ddy = qx - x, qy - y
             L = math.hypot(ddx, ddy) or 1
-            Lu = L / s
             ku, kv = katman[u], katman[v]
             aralik = abs(kv - ku)
-            # Aradaki sütunlardaki düğümler (yay bunların üstünden/altından geçmeli)
-            arada = [P(w)[1] for w in konum
-                     if min(ku, kv) <= katman[w] <= max(ku, kv)]
+            arada = [yer[w][1] for w in konum if min(ku, kv) <= katman[w] <= max(ku, kv)]
             mx, my = (x + qx) / 2, (y + qy) / 2
-            if (u, v) in geri and aralik > 0:
-                # geri dönüş oku: aradaki tüm düğümlerin üstünden
+            nx, ny = -ddy / L, ddx / L
+            if (u, v) in geri and aralik > 0:        # geri dönüş: aradakilerin üstünden
                 tepe = min(arada) - (42 + 10 * aralik) * s
-                cx, cy = mx, 2 * tepe - my
-            elif ku < kv and aralik > 1 and (v, u) not in kenarlar:
-                # birden çok sütun atlayan ileri ok: aradaki düğümlerin altından
+                temel = (mx, 2 * tepe - my)
+            elif ku < kv and aralik > 1 and (v, u) not in kenarlar:   # atlayan ok: altından
                 dip = max(arada) + (42 + 10 * aralik) * s
-                cx, cy = mx, 2 * dip - my
+                temel = (mx, 2 * dip - my)
             else:
                 if (u, v) in geri or (v, u) in kenarlar:
-                    bukum = 26
+                    sapma = 16
                 elif aralik != 1:
-                    bukum = 24 + 0.12 * Lu
+                    sapma = 12 + 0.06 * L / s
                 else:
-                    bukum = 0
-                bukum *= s
-                nx, ny = -ddy / L, ddx / L
-                cx, cy = mx + nx * bukum, my + ny * bukum
+                    sapma = 0
+                temel = (mx + nx * 2 * sapma * s, my + ny * 2 * sapma * s)
+            adaylar = [temel] + [(mx + nx * 2 * a * s, my + ny * 2 * a * s)
+                                 for a in (22, -22, 42, -42, 68, -68, 100, -100, 140, -140)]
+            secilen = None
+            for k in adaylar:
+                nk = yol(u, v, k)
+                if temiz(nk, u, v):
+                    secilen = (k, nk)
+                    break
+            egriler[(u, v)] = secilen or (temel, yol(u, v, temel))
 
-            def kirp(px, py):
-                ux, uy = cx - px, cy - py
-                d = math.hypot(ux, uy) or 1
-                return px + ux / d * R, py + uy / d * R
+        # --- Kendine dönüşler: yanındaki oklardan en uzak yöne ------------------------
+        gelen = {u: [] for u in yer}          # düğüme bağlı okların çıkış açıları
+        for (u, v), (k, _) in egriler.items():
+            gelen[u].append(math.atan2(k[1] - yer[u][1], k[0] - yer[u][0]))
+            gelen[v].append(math.atan2(k[1] - yer[v][1], k[0] - yer[v][0]))
+        gelen.setdefault(bas, []).append(math.pi)     # başlangıç oku soldan gelir
 
-            sx, sy = kirp(x, y)
-            ex, ey = kirp(qx, qy)
-            c.create_line(sx, sy, cx, cy, ex, ey, smooth=True, arrow="last",
-                          arrowshape=ok, width=kal, fill=renk)
-            etiket(0.25 * x + 0.5 * cx + 0.25 * qx, 0.25 * y + 0.5 * cy + 0.25 * qy, metin, renk)
+        def aci_farki(a, b):
+            d = abs(a - b) % (2 * math.pi)
+            return min(d, 2 * math.pi - d)
 
-        # Düğümler
+        yonler = [-math.pi / 2, math.pi / 2, -math.pi / 4, -3 * math.pi / 4,
+                  math.pi / 4, 3 * math.pi / 4, 0.0, math.pi]
+        donusler = {}      # u -> (yön)
+        for (u, v) in kenarlar:
+            if u == v:
+                donusler[u] = max(yonler, key=lambda f: (
+                    round(min((aci_farki(f, a) for a in gelen[u]), default=9), 3),
+                    -yonler.index(f)))
+
+        def donus_noktasi(u, f, dis, yan):
+            """Düğüme göre (dışarı=dis, yana=yan) yerel koordinatını tuval noktasına çevirir."""
+            x, y = yer[u]
+            return (x + math.cos(f) * dis + math.cos(f + math.pi / 2) * yan,
+                    y + math.sin(f) * dis + math.sin(f + math.pi / 2) * yan)
+
+        # --- Etiket yerleşimi: düğümlere ve birbirine çarpmayan ilk konum ---------------
+        yerlesen = []      # (x1, y1, x2, y2)
+        etiketler_son = []
+
+        def kutu(merkez, metin):
+            w, h = olcu.measure(metin) + 8, olcu.metrics("linespace") + 2
+            return (merkez[0] - w / 2, merkez[1] - h / 2, merkez[0] + w / 2, merkez[1] + h / 2)
+
+        def carpiyor(k):
+            for wx, wy in yer.values():
+                en_x = min(max(wx, k[0]), k[2])
+                en_y = min(max(wy, k[1]), k[3])
+                if math.hypot(wx - en_x, wy - en_y) < R + 3 * s:
+                    return True
+            return any(k[0] < o[2] + 2 and o[0] < k[2] + 2 and k[1] < o[3] + 2 and o[1] < k[3] + 2
+                       for o in yerlesen)
+
+        for (u, v), etk in kenarlar.items():       # önce kendine dönüşlerin etiketleri
+            if u == v:
+                m = ",".join(etk)
+                nokta = donus_noktasi(u, donusler[u], 2.75 * R, 0)
+                k = kutu(nokta, m)
+                yerlesen.append(k)
+                etiketler_son.append(((u, v), nokta, m, k))
+        for (u, v), etk in kenarlar.items():
+            if u == v:
+                continue
+            m = ",".join(etk)
+            k0, noktalar = egriler[(u, v)]
+            secim = None
+            for t in (0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82):
+                a, b = yer[u], yer[v]
+                nokta = egri(kirp(a, k0), k0, kirp(b, k0), n=1000)[int(t * 1000)]
+                kt = kutu(nokta, m)
+                if not carpiyor(kt):
+                    secim = (nokta, kt)
+                    break
+            if secim is None:
+                nokta = noktalar[len(noktalar) // 2]
+                secim = (nokta, kutu(nokta, m))
+            yerlesen.append(secim[1])
+            etiketler_son.append(((u, v), secim[0], m, secim[1]))
+
+        # --- Çizim: oklar, düğümler, etiketler (etiketler en üstte, hep okunur) --------
+        for (u, v) in kenarlar:
+            on = (u, v) in self.vurgu_k
+            soluk = v in tuzaklar and not on
+            renk = AKTIF if on else (SOLUK if soluk else KENAR)
+            kal = max(1.4, (3.2 if on else 1.6) * s)
+            if u == v:
+                f = donusler[u]
+                nok = [donus_noktasi(u, f, 0.85 * R, -0.55 * R), donus_noktasi(u, f, 2.8 * R, -1.2 * R),
+                       donus_noktasi(u, f, 2.8 * R, 1.2 * R), donus_noktasi(u, f, 0.85 * R, 0.55 * R)]
+                c.create_line(*[q for pt in nok for q in pt], smooth=True, arrow="last",
+                              arrowshape=ok, width=kal, fill=renk)
+            else:
+                c.create_line(*[q for pt in egriler[(u, v)][1] for q in pt], arrow="last",
+                              arrowshape=ok, width=kal, fill=renk, capstyle="round",
+                              joinstyle="round")
+
         for d in dugumler:
             u = d["id"]
-            x, y = P(u)
+            x, y = yer[u]
             on = u in self.vurgu_d
             if u == bas:
                 c.create_line(x - R - 40 * s, y, x - R, y, arrow="last", arrowshape=ok,
-                              width=max(1, 2 * s), fill=MUREKKEP)
+                              width=max(1.5, 2.4 * s), fill=MAVI)
+            etiket_adi = etiket_adi_(u)
             if on:
-                dolgu, cizgi, yazi = KIRMIZI, KIRMIZI, ZEMIN
+                c.create_oval(x - R - 7 * s, y - R - 7 * s, x + R + 7 * s, y + R + 7 * s,
+                              fill=AKTIF_HALE, outline="", tags=etiket_adi)
+                dolgu, cizgi, yazi = AKTIF, AKTIF, ZEMIN
             elif d["tuzak"]:
                 dolgu, cizgi, yazi = TUZAK_ZEMIN, SOLUK, SOLUK
+            elif d["kabul"]:
+                dolgu, cizgi, yazi = ACIK_YESIL, YESIL, MUREKKEP
             else:
-                dolgu, cizgi, yazi = ZEMIN, MAVI if d["kabul"] else MUREKKEP, MUREKKEP
-            etiket_adi = f"n{u}"
+                dolgu, cizgi, yazi = ZEMIN, KENAR, MUREKKEP
+            if not d["tuzak"] or on:   # hafif gölge
+                c.create_oval(x - R + 2 * s, y - R + 4 * s, x + R + 2 * s, y + R + 4 * s,
+                              fill="#e3e8f1", outline="", tags=etiket_adi)
             ek = {"dash": (4, 3)} if d["tuzak"] and not on else {}
             c.create_oval(x - R, y - R, x + R, y + R, fill=dolgu, outline=cizgi,
-                          width=max(1, 2 * s), tags=etiket_adi, **ek)
+                          width=max(1.5, 2.2 * s), tags=etiket_adi, **ek)
             if d["kabul"]:
                 r2 = R - 5 * s
-                c.create_oval(x - r2, y - r2, x + r2, y + r2, outline=ZEMIN if on else MAVI,
+                c.create_oval(x - r2, y - r2, x + r2, y + r2,
+                              outline=ZEMIN if on else YESIL,
                               width=max(1, 1.6 * s), tags=etiket_adi)
             c.create_text(x, y, text=d["ad"], fill=yazi, font=font, tags=etiket_adi)
             c.tag_bind(etiket_adi, "<Enter>", lambda e, t=d["ipucu"]: self.app.ipucu(t))
             c.tag_bind(etiket_adi, "<Leave>", lambda e: self.app.ipucu(""))
+
+        for kenar, nokta, metin, k in etiketler_son:
+            on = kenar in self.vurgu_k
+            soluk = kenar[1] in tuzaklar and not on
+            renk = AKTIF if on else (SOLUK if soluk else ORTA)
+            c.create_rectangle(k[0], k[1], k[2], k[3], fill=ZEMIN, outline=CIZGI)
+            c.create_text(nokta[0], nokta[1], text=metin, fill=renk, font=efont)
+
+        # Testler ve hata ayıklama için son çizimin geometrisi
+        self.son = dict(R=R, dugumler=yer, etiketler=[(e[0], e[3]) for e in etiketler_son],
+                        egriler={k: v[1] for k, v in egriler.items()})
 
 
 # ---------------------------------------------------------------------------
@@ -281,14 +416,19 @@ class GrafPanel(ttk.Frame):
 # ---------------------------------------------------------------------------
 
 def tablo_kur(agac, sutunlar, satirlar, genislikler=None):
+    """Sütun genişlikleri içeriğe göre ayarlanır; uzun kümeler kesilmez."""
     agac.delete(*agac.get_children())
     agac["columns"] = sutunlar
     agac["show"] = "headings"
-    for i, s in enumerate(sutunlar):
-        agac.heading(s, text=s)
-        g = genislikler[i] if genislikler else 90
-        agac.column(s, width=g, minwidth=40, anchor="w" if g > 120 else "center",
-                    stretch=g > 120)
+    govde = tkfont.Font(font=(KOD, 10, "bold"))
+    baslik = tkfont.Font(font=(YAZI, 10, "bold"))
+    for i, ad in enumerate(sutunlar):
+        en = baslik.measure(ad) + 28
+        for degerler, _ in satirlar:
+            en = max(en, govde.measure(str(degerler[i])) + 24)
+        agac.heading(ad, text=ad)
+        agac.column(ad, width=en, minwidth=en, anchor="w" if i == 0 or en > 130 else "center",
+                    stretch=i == len(sutunlar) - 1)
     for degerler, etiket in satirlar:
         agac.insert("", "end", values=degerler, tags=(etiket,))
 
@@ -304,9 +444,9 @@ def kaydirmali_tablo(ust):
     xs.grid(row=1, column=0, sticky="ew")
     cerceve.rowconfigure(0, weight=1)
     cerceve.columnconfigure(0, weight=1)
-    agac.tag_configure("kabul", foreground=MAVI, font=(YAZI, 10, "bold"))
+    agac.tag_configure("kabul", foreground=YESIL, font=(YAZI, 10, "bold"))
     agac.tag_configure("tuzak", foreground=SOLUK)
-    agac.tag_configure("yeni", background="#eef4fb")
+    agac.tag_configure("yeni", background="#f5f7ff")
     return cerceve, agac
 
 
@@ -322,7 +462,7 @@ class Uygulama(tk.Tk):
             self.state("zoomed")  # Windows'ta tam ekran aç
         except tk.TclError:
             pass
-        self.configure(bg=ZEMIN)
+        self.configure(bg=ARKA)
         self.dpi = float(self.tk.call("tk", "scaling")) / (96 / 72)
         self.sonuc = None
         self.sim = None
@@ -340,61 +480,116 @@ class Uygulama(tk.Tk):
 
     def _stiller(self):
         st = ttk.Style(self)
-        if "vista" in st.theme_names():
-            st.theme_use("vista")
-        st.configure(".", font=(YAZI, 10), background=ZEMIN)
+        st.theme_use("clam")   # her platformda aynı, özelleştirilebilir görünüm
+        st.configure(".", font=(YAZI, 10), background=ZEMIN, foreground=MUREKKEP,
+                     bordercolor=CIZGI, lightcolor=ZEMIN, darkcolor=ZEMIN, focuscolor=ZEMIN)
         st.configure("TFrame", background=ZEMIN)
         st.configure("TLabel", background=ZEMIN, foreground=MUREKKEP)
-        st.configure("TCheckbutton", background=ZEMIN)
-        st.configure("Baslik.TLabel", font=(YAZI, 17, "bold"))
-        st.configure("Ozet.TLabel", font=(YAZI, 12), foreground=MAVI)
-        st.configure("Hata.TLabel", font=(YAZI, 11), foreground=KIRMIZI)
-        st.configure("Ara.TLabel", font=(YAZI, 11, "bold"))
-        st.configure("Kucuk.TLabel", font=(YAZI, 9), foreground="#5b616b")
-        st.configure("Treeview", font=(KOD, 10), rowheight=int(24 * self.dpi))
-        st.configure("Treeview.Heading", font=(YAZI, 10, "bold"))
-        st.configure("TNotebook.Tab", font=(YAZI, 11), padding=(14, 6))
+        st.configure("TPanedwindow", background=ARKA)
+        st.configure("TSeparator", background=CIZGI)
+        # Üst şerit
+        st.configure("Ust.TFrame", background=HEADER)
+        st.configure("UstBaslik.TLabel", background=HEADER, foreground="#ffffff",
+                     font=(YAZI, 20, "bold"))
+        st.configure("UstAlt.TLabel", background=HEADER, foreground="#a5b4fc", font=(YAZI, 11))
+        st.configure("UstKucuk.TLabel", background=HEADER, foreground="#818cf8",
+                     font=(YAZI, 9))
+        st.configure("UstEtiket.TLabel", background=HEADER, foreground="#e0e7ff",
+                     font=(YAZI, 10, "bold"))
+        st.configure("Ust.TCheckbutton", background=HEADER, foreground="#e0e7ff")
+        st.map("Ust.TCheckbutton", background=[("active", HEADER)],
+               foreground=[("active", "#ffffff")])
+        # Metin etiketleri
+        st.configure("Ozet.TLabel", background=ARKA, foreground=MAVI, font=(YAZI, 12, "bold"))
+        st.configure("Hata.TLabel", background=ARKA, foreground=KIRMIZI, font=(YAZI, 12, "bold"))
+        st.configure("Ara.TLabel", font=(YAZI, 11, "bold"), foreground=MUREKKEP)
+        st.configure("Kucuk.TLabel", font=(YAZI, 9), foreground=ORTA)
+        st.configure("Durum.TLabel", font=(YAZI, 9), foreground=ORTA, background=ARKA)
+        # Düğmeler
+        st.configure("TButton", background="#e8ecf4", foreground=MUREKKEP, borderwidth=0,
+                     padding=(12, 6), font=(YAZI, 10))
+        st.map("TButton", background=[("pressed", "#cbd5e1"), ("active", "#dbe1ec")])
+        st.configure("Accent.TButton", background=MAVI, foreground="#ffffff",
+                     font=(YAZI, 10, "bold"), padding=(16, 6))
+        st.map("Accent.TButton", background=[("pressed", "#3730a3"), ("active", KOYU_MAVI)])
+        # Giriş kutuları
+        st.configure("TEntry", fieldbackground="#ffffff", padding=6, bordercolor=CIZGI)
+        st.configure("TCombobox", fieldbackground="#ffffff", padding=6, arrowcolor=MAVI,
+                     background="#e8ecf4", bordercolor=CIZGI)
+        st.map("TCombobox", fieldbackground=[("readonly", "#ffffff")])
+        # Sekmeler
+        st.configure("TNotebook", background=ARKA, borderwidth=0, tabmargins=(2, 6, 2, 0))
+        st.configure("TNotebook.Tab", font=(YAZI, 11), padding=(20, 10), background="#dfe5f0",
+                     foreground=ORTA, borderwidth=0)
+        st.map("TNotebook.Tab", background=[("selected", ZEMIN), ("active", "#eceff8")],
+               foreground=[("selected", MAVI), ("active", MUREKKEP)],
+               expand=[("selected", (0, 0, 0, 2))])
+        # Tablolar
+        st.configure("Treeview", font=(KOD, 10), rowheight=int(26 * self.dpi),
+                     background=ZEMIN, fieldbackground=ZEMIN, borderwidth=0)
+        st.map("Treeview", background=[("selected", ACIK_MAVI)],
+               foreground=[("selected", MUREKKEP)])
+        st.configure("Treeview.Heading", font=(YAZI, 10, "bold"), background="#eef2ff",
+                     foreground="#3730a3", relief="flat", padding=(6, 7))
+        st.map("Treeview.Heading", background=[("active", "#e0e7ff")])
+        st.configure("TScrollbar", background="#cbd5e1", troughcolor=ARKA, borderwidth=0,
+                     arrowsize=12, relief="flat")
+        st.map("TScrollbar", background=[("active", "#94a3b8")])
 
     def _ust_cubuk(self):
-        ust = ttk.Frame(self, padding=(16, 12, 16, 6))
+        ust = ttk.Frame(self, style="Ust.TFrame", padding=(24, 16, 24, 16))
         ust.pack(fill="x")
-        ttk.Label(ust, text="Regex'ten minimum DFA'ya", style="Baslik.TLabel").grid(
-            row=0, column=0, columnspan=8, sticky="w")
+        baslik = ttk.Frame(ust, style="Ust.TFrame")
+        baslik.grid(row=0, column=0, columnspan=9, sticky="w")
+        ttk.Label(baslik, text="Regex → Minimum DFA", style="UstBaslik.TLabel").pack(anchor="w")
+        ttk.Label(baslik, text="ε-NFA  ·  alt küme  ·  tablo doldurma  ·  kelime simülasyonu",
+                  style="UstAlt.TLabel").pack(anchor="w", pady=(2, 0))
 
-        ttk.Label(ust, text="Düzenli ifade").grid(row=1, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(ust, text="Düzenli ifade", style="UstEtiket.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(14, 0))
+        ttk.Label(ust, text="Alfabe", style="UstEtiket.TLabel").grid(
+            row=1, column=1, sticky="w", pady=(14, 0), padx=(16, 0))
+
         self.regex_var = tk.StringVar(value=self._ilk[0])
         self.regex_kutu = ttk.Combobox(ust, textvariable=self.regex_var, values=HAZIR_IFADELER,
                                        font=(KOD, 14), width=28)
-        self.regex_kutu.grid(row=1, column=1, padx=(8, 16), pady=(8, 0))
+        self.regex_kutu.grid(row=2, column=0, pady=(4, 0), sticky="w")
         self.regex_kutu.bind("<Return>", lambda e: self.olustur())
         self.regex_kutu.bind("<<ComboboxSelected>>", lambda e: self.olustur())
 
-        ttk.Label(ust, text="Alfabe").grid(row=1, column=2, sticky="w", pady=(8, 0))
         self.alfabe_var = tk.StringVar(value=self._ilk[1])
         a = ttk.Entry(ust, textvariable=self.alfabe_var, font=(KOD, 14), width=8)
-        a.grid(row=1, column=3, padx=(8, 4), pady=(8, 0))
+        a.grid(row=2, column=1, padx=(16, 0), pady=(4, 0), sticky="w")
         a.bind("<Return>", lambda e: self.olustur())
-        ttk.Label(ust, text="boş = ifadedeki harfler", style="Kucuk.TLabel").grid(
-            row=1, column=4, sticky="w", padx=(0, 16), pady=(8, 0))
+        ttk.Label(ust, text="boş = ifadedeki harfler", style="UstKucuk.TLabel").grid(
+            row=3, column=1, sticky="w", padx=(16, 0))
 
-        ttk.Button(ust, text="Oluştur", command=self.olustur).grid(row=1, column=5, pady=(8, 0))
+        ttk.Button(ust, text="Oluştur", style="Accent.TButton", command=self.olustur).grid(
+            row=2, column=2, padx=(16, 0), pady=(4, 0))
         ttk.Button(ust, text="ε ekle", width=6,
                    command=lambda: self.regex_kutu.insert("insert", EPS)).grid(
-            row=1, column=6, padx=(6, 0), pady=(8, 0))
+            row=2, column=3, padx=(8, 0), pady=(4, 0))
         self.tuzak_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(ust, text="Tuzak durumunu göster", variable=self.tuzak_var,
-                        command=self._dfa_ciz).grid(row=1, column=7, padx=(16, 0), pady=(8, 0))
+                        style="Ust.TCheckbutton", command=self._dfa_ciz).grid(
+            row=2, column=4, padx=(20, 0), pady=(4, 0))
+        ust.columnconfigure(8, weight=1)
 
-        self.ozet = ttk.Label(ust, text="", style="Ozet.TLabel")
-        self.ozet.grid(row=2, column=0, columnspan=8, sticky="w", pady=(8, 0))
+        self.ozet = ttk.Label(self, text="", style="Ozet.TLabel", padding=(24, 12, 24, 6))
+        self.ozet.pack(fill="x")
 
     def _govde(self):
         govde = ttk.PanedWindow(self, orient="horizontal")
-        govde.pack(fill="both", expand=True, padx=12, pady=(0, 4))
+        govde.pack(fill="both", expand=True, padx=20, pady=(0, 6))
         self.nb = ttk.Notebook(govde)
-        sag = ttk.Frame(govde, padding=(12, 4, 4, 4))
+        kart = tk.Frame(govde, bg=ZEMIN, highlightbackground=CIZGI, highlightthickness=1)
+        sag = ttk.Frame(kart, padding=(18, 16, 18, 12))
+        sag.pack(fill="both", expand=True)
         govde.add(self.nb, weight=5)
-        govde.add(sag, weight=1)
+        govde.add(kart, weight=1)
+        self.govde, self.kart = govde, kart
+        kart.bind("<Configure>", self._kart_boyutu)
+        self.after(250, self._sash_ayarla)
 
         # 1) ε-NFA
         f1 = ttk.PanedWindow(self.nb, orient="vertical")
@@ -440,15 +635,30 @@ class Uygulama(tk.Tk):
         ic3.pack(fill="both", expand=True, pady=(8, 0))
         self.ucgen = tk.Canvas(ic3, bg=ZEMIN, highlightthickness=0, width=int(560 * self.dpi))
         self.ucgen.bind("<Configure>", lambda e: self._ucgen_ciz())
-        sag3 = ttk.Frame(ic3, width=int(380 * self.dpi))
+        sag3 = ttk.Frame(ic3, padding=(12, 0, 0, 0))
         ttk.Label(sag3, text="İşaretlenme nedenleri", style="Ara.TLabel").pack(anchor="w")
-        self.nedenler = tk.Text(sag3, wrap="word", font=(YAZI, 10), relief="flat",
-                                bg="#f7f8fa", padx=10, pady=8, height=10)
-        self.nedenler.pack(fill="both", expand=True)
-        self.nedenler.tag_configure("baslik", font=(YAZI, 10, "bold"), spacing1=6)
-        self.nedenler.tag_configure("denk", font=(YAZI, 10, "bold"), foreground=MAVI, spacing1=8)
+        kutu = ttk.Frame(sag3)
+        kutu.pack(fill="both", expand=True, pady=(6, 0))
+        self.nedenler = tk.Text(kutu, wrap="word", font=(YAZI, 12), relief="flat",
+                                bg="#f8fafc", fg=MUREKKEP, padx=14, pady=10, height=10,
+                                width=34, highlightthickness=1, highlightbackground=CIZGI,
+                                cursor="arrow", spacing3=2)
+        ys3 = ttk.Scrollbar(kutu, orient="vertical", command=self.nedenler.yview)
+        self.nedenler.configure(yscrollcommand=ys3.set)
+        ys3.pack(side="right", fill="y")
+        self.nedenler.pack(side="left", fill="both", expand=True)
+        t = self.nedenler
+        t.tag_configure("tur", font=(YAZI, 12, "bold"), foreground="#ffffff", background=MAVI,
+                        spacing1=12, spacing3=6, lmargin1=0, lmargin2=0)
+        t.tag_configure("cift", font=(KOD, 12, "bold"), foreground=MUREKKEP, spacing1=8)
+        t.tag_configure("neden", foreground=ORTA, lmargin1=18, lmargin2=18)
+        t.tag_configure("kelime", foreground=MAVI, font=(YAZI, 12, "bold"), lmargin1=18,
+                        lmargin2=18)
+        t.tag_configure("denk", font=(YAZI, 12, "bold"), foreground=YESIL, background=ACIK_YESIL,
+                        spacing1=14, spacing3=6, lmargin1=6, lmargin2=6)
         ic3.add(self.ucgen, weight=3)
         ic3.add(sag3, weight=2)
+        self.ic3 = ic3
         self.nb.add(f3, text="3. Tablo doldurma")
 
         # 4) Minimum DFA
@@ -473,7 +683,7 @@ class Uygulama(tk.Tk):
         k = ttk.Entry(satir, textvariable=self.kelime_var, font=(KOD, 14), width=12)
         k.pack(side="left", fill="x", expand=True)
         k.bind("<Return>", lambda e: self.sim_baslat())
-        ttk.Button(satir, text="Dene", command=self.sim_baslat).pack(side="left", padx=(6, 0))
+        ttk.Button(satir, text="Dene", style="Accent.TButton", command=self.sim_baslat).pack(side="left", padx=(6, 0))
         ttk.Label(sag, text="Boş kelime için ε yazın veya boş bırakın.",
                   style="Kucuk.TLabel").pack(anchor="w")
 
@@ -493,10 +703,12 @@ class Uygulama(tk.Tk):
         self.oynat_dugme = ttk.Button(dugmeler, text="Oynat", command=self.oynat)
         self.oynat_dugme.pack(side="left", padx=(6, 0))
 
-        self.adim_etiket = tk.Label(sag, text="", font=(YAZI, 11), bg=ZEMIN, fg=MUREKKEP,
-                                    justify="left", anchor="w", wraplength=int(300 * self.dpi))
-        self.adim_etiket.pack(fill="x", pady=(14, 4))
-        self.sonuc_etiket = tk.Label(sag, text="", font=(YAZI, 30, "bold"), bg=ZEMIN)
+        self.adim_etiket = tk.Label(sag, text="", font=(YAZI, 11), bg="#f1f5f9", fg=MUREKKEP,
+                                    justify="left", anchor="w", padx=12, pady=10,
+                                    wraplength=int(290 * self.dpi))
+        self.adim_etiket.pack(fill="x", pady=(14, 8))
+        self.sonuc_etiket = tk.Label(sag, text="", font=(YAZI, 26, "bold"), bg=ZEMIN,
+                                     padx=18, pady=6)
         self.sonuc_etiket.pack(anchor="w", pady=(4, 0))
         self.sonuc_aciklama = tk.Label(sag, text="", font=(YAZI, 10), bg=ZEMIN, fg="#5b616b",
                                        justify="left", anchor="w", wraplength=int(300 * self.dpi))
@@ -505,15 +717,27 @@ class Uygulama(tk.Tk):
         ttk.Separator(sag).pack(fill="x", pady=14)
         ttk.Label(sag, text="Gösterim", style="Ara.TLabel").pack(anchor="w")
         for metin in ("→  başlangıç durumu",
-                      "◎  kabul durumu (çift halka, mavi)",
+                      "◎  kabul durumu (çift halka, yeşil)",
                       "◌  tuzak durumu (kesikli, gri)",
-                      "●  simülasyonda aktif durum (kırmızı)",
+                      "●  simülasyonda aktif durum (mor)",
                       "Fare tekerleği: yakınlaştır, sürükle: kaydır"):
             ttk.Label(sag, text=metin, style="Kucuk.TLabel").pack(anchor="w")
         ttk.Button(sag, text="Çizimi sığdır", command=self._sigdir).pack(anchor="w", pady=(8, 0))
 
+    def _kart_boyutu(self, e):
+        """Sağ panel genişledikçe/daraldıkça uzun metinler panele sığacak şekilde kaydırılır."""
+        wl = max(180, e.width - int(70 * self.dpi))
+        for w in (self.adim_etiket, self.sonuc_aciklama):
+            w.configure(wraplength=wl)
+
+    def _sash_ayarla(self):
+        """Sağ panele en az ~420 px ver (yoksa metinler kesilir)."""
+        W = self.govde.winfo_width()
+        if W > 1:
+            self.govde.sashpos(0, max(int(W * 0.45), W - int(430 * self.dpi)))
+
     def _alt_cubuk(self):
-        self.durum = ttk.Label(self, text="", style="Kucuk.TLabel", padding=(16, 2, 16, 6))
+        self.durum = ttk.Label(self, text="", style="Durum.TLabel", padding=(24, 2, 24, 8))
         self.durum.pack(fill="x")
 
     def ipucu(self, metin):
@@ -534,6 +758,7 @@ class Uygulama(tk.Tk):
             self.ozet.configure(text=f"Hata: {e}", style="Hata.TLabel")
             return
         self.sonuc = dict(regex=regex, nfa=nfa, dfa=dfa, isaret=isaret, m=mdfa)
+        self.sim = None   # eski ifadenin simülasyonu yeni otomata uygulanmasın
         self.ozet.configure(
             style="Ozet.TLabel",
             text=f"Alfabe {{{', '.join(dfa.alfabe)}}}      ε-NFA: {nfa.durum_sayisi} durum   →   "
@@ -644,17 +869,22 @@ class Uygulama(tk.Tk):
     # --- Tablo doldurma ---------------------------------------------------
 
     def _neden(self, p, q):
+        """(açıklama, ayırt eden kelime) döndürür."""
         dfa, isaret = self.sonuc["dfa"], self.sonuc["isaret"]
+        ad = dfa.isimler
         r = isaret[(p, q)]
+        kelime = ayirt_eden_kelime(dfa, p, q)
+        gosterim = EPS if kelime == "" else kelime
         if r == 0:
-            return "biri kabul, diğeri değil"
-        for s in dfa.alfabe:
-            a, b = dfa.gecis[p][s], dfa.gecis[q][s]
+            kabul = p if p in dfa.kabuller else q
+            return f"{ad[kabul]} kabul durumu, diğeri değil", gosterim
+        for sembol in dfa.alfabe:
+            a, b = dfa.gecis[p][sembol], dfa.gecis[q][sembol]
             k = (min(a, b), max(a, b))
             if a != b and isaret.get(k, r) < r:
-                return (f"'{s}' ile ({dfa.isimler[a]}, {dfa.isimler[b]}) çiftine gidiyorlar, "
-                        f"o çift işaretli")
-        return ""
+                return (f"'{sembol}' okununca ({ad[a]}, {ad[b]}) çiftine gidiyorlar; "
+                        f"o çift tur {isaret[k]}'de zaten işaretlenmişti"), gosterim
+        return "", gosterim
 
     def _tur_degis(self, d):
         if self.sonuc:
@@ -687,17 +917,24 @@ class Uygulama(tk.Tk):
             ciftler = sorted(k for k, v in isaret.items() if v == r)
             if not ciftler:
                 continue
-            t.insert("end", f"Tur {r}\n", "baslik")
+            t.insert("end", f" Tur {r} · {len(ciftler)} çift işaretlendi \n", "tur")
             for p, q in ciftler:
-                t.insert("end", f"  ({ad[p]}, {ad[q]})  {self._neden(p, q)}\n")
+                neden, kelime = self._neden(p, q)
+                t.insert("end", f"({ad[p]}, {ad[q]})\n", "cift")
+                t.insert("end", f"{neden}\n", "neden")
+                t.insert("end", "ayıran en kısa kelime: "
+                         + ("ε (boş kelime)" if kelime == EPS else kelime) + "\n", "kelime")
+        if not t.get("1.0", "end").strip():
+            t.insert("end", "Bu turda gösterilecek işaret yok.", "neden")
         if son:
             denk = [(p, q) for p in range(n) for q in range(p + 1, n) if (p, q) not in isaret]
             if denk:
-                t.insert("end", "Denk çiftler: " + ", ".join(f"({ad[p]}, {ad[q]})" for p, q in denk)
-                         + "  →  tek durumda birleşir\n", "denk")
+                t.insert("end", " Denk çiftler: " + ", ".join(f"({ad[p]}, {ad[q]})" for p, q in denk)
+                         + "  →  tek durumda birleşir \n", "denk")
             else:
-                t.insert("end", "Denk çift yok: DFA zaten minimum.\n", "denk")
+                t.insert("end", " Denk çift yok: DFA zaten minimum. \n", "denk")
         t.configure(state="disabled")
+        t.yview_moveto(0)
 
         if n < 2:
             c.create_text(20, 20, anchor="nw", text="Tek durum var, tablo gerekmiyor.",
@@ -725,7 +962,9 @@ class Uygulama(tk.Tk):
                                    tags=etk)
                 c.create_text(x + hucre / 2, y + hucre / 2, text=metin, fill=renk, font=f, tags=etk)
                 if r is not None:
-                    bilgi = f"({ad[p]}, {ad[q]}) tur {r}: {self._neden(p, q)}"
+                    neden, kelime = self._neden(p, q)
+                    bilgi = (f"({ad[p]}, {ad[q]}) tur {r}: {neden}   "
+                             f"· ayıran en kısa kelime: {kelime}")
                 else:
                     bilgi = f"({ad[p]}, {ad[q]}) hiç işaretlenmedi: denk"
                 c.tag_bind(etk, "<Enter>", lambda e, b=bilgi: self.ipucu(b))
@@ -749,11 +988,12 @@ class Uygulama(tk.Tk):
         for i, k in enumerate(kelimeler):
             kabul = self.sonuc["m"].kabul_eder_mi("" if k == EPS else k)
             b = tk.Button(self.ornek_cerceve, text=k, font=(KOD, 11), relief="flat",
-                          bg=ACIK_MAVI if kabul else ACIK_KIRMIZI, fg=MAVI if kabul else KIRMIZI,
-                          activebackground="#e6e9ee", padx=8, pady=2, cursor="hand2",
+                          bg=ACIK_YESIL if kabul else ACIK_KIRMIZI, fg=YESIL if kabul else KIRMIZI,
+                          activebackground="#e6e9ee", padx=8, pady=3, cursor="hand2",
+                          bd=0, highlightthickness=0,
                           command=lambda k=k: (self.kelime_var.set(k), self.sim_baslat()))
             b.grid(row=i // 4, column=i % 4, sticky="ew", padx=2, pady=2)
-        ttk.Label(self.ornek_cerceve, text="mavi = kabul edilmesi beklenen, kırmızı = red",
+        ttk.Label(self.ornek_cerceve, text="yeşil = kabul edilmesi beklenen, kırmızı = red",
                   style="Kucuk.TLabel").grid(row=99, column=0, columnspan=4, sticky="w")
 
     def _otomatik_ornekler(self):
@@ -761,7 +1001,11 @@ class Uygulama(tk.Tk):
         m = self.sonuc["m"]
         kabul, red = [], []
         kuyruk = deque([""])
-        while kuyruk and (len(kabul) < 5 or len(red) < 3) and len(kuyruk[0]) <= 8:
+        islenen = 0
+        # 20 000 kelimeyle sınırlı: az kelimeli dillerde / geniş alfabede arayüz donmasın
+        while (kuyruk and (len(kabul) < 5 or len(red) < 3) and len(kuyruk[0]) <= 8
+               and islenen < 20000):
+            islenen += 1
             k = kuyruk.popleft()
             (kabul if m.kabul_eder_mi(k) else red).append(k or EPS)
             for s in m.alfabe:
@@ -782,7 +1026,7 @@ class Uygulama(tk.Tk):
             self._vurgula()
             self._serit_ciz()
             self.adim_etiket.configure(text=f"'{yabanci[0]}' alfabede yok.")
-            self.sonuc_etiket.configure(text="RED", fg=KIRMIZI, font=(YAZI, 30, "bold"))
+            self._sonuc_goster("RED")
             self.sonuc_aciklama.configure(text="Alfabe dışındaki bir sembol hiçbir zaman "
                                                "kabul edilemez.")
             return
@@ -835,6 +1079,11 @@ class Uygulama(tk.Tk):
         return self.nb.index(self.nb.select())
 
     def _sekme_degisti(self):
+        if self._aktif_sekme() == 2 and not getattr(self, "_ic3_ayarli", False):
+            self._ic3_ayarli = True   # üçgen tablo ve neden listesi arasındaki bölme
+            self.after(60, lambda: self.ic3.winfo_width() > 1 and self.ic3.sashpos(
+                0, max(int(self.ic3.winfo_width() * 0.4),
+                       self.ic3.winfo_width() - int(470 * self.dpi))))
         for g in (self.nfa_graf, self.dfa_graf, self.min_graf):
             g.ciz()
         self._sim_guncelle()
@@ -883,19 +1132,27 @@ class Uygulama(tk.Tk):
 
         m = self.sonuc["m"]
         if k < len(kelime):
-            self.sonuc_etiket.configure(text="okunuyor…", fg=SOLUK, font=(YAZI, 16))
+            self._sonuc_goster("okunuyor…")
             self.sonuc_aciklama.configure(text="")
         else:
             son = self.sim["m"][-1]
             if son in m.kabuller:
-                self.sonuc_etiket.configure(text="KABUL", fg=MAVI, font=(YAZI, 30, "bold"))
+                self._sonuc_goster("KABUL")
                 self.sonuc_aciklama.configure(
                     text=f"Kelime bitti, {m.isimler[son]} bir kabul durumu.")
             else:
                 neden = " (tuzak durum)" if son in tuzak_durumlari(m) else ""
-                self.sonuc_etiket.configure(text="RED", fg=KIRMIZI, font=(YAZI, 30, "bold"))
+                self._sonuc_goster("RED")
                 self.sonuc_aciklama.configure(
                     text=f"Kelime bitti, {m.isimler[son]}{neden} kabul durumu değil.")
+
+    def _sonuc_goster(self, metin):
+        """Sonuç rozeti: KABUL yeşil, RED gül, okunuyor soluk."""
+        renk = {"KABUL": (YESIL, ACIK_YESIL), "RED": (KIRMIZI, ACIK_KIRMIZI)}.get(
+            metin, (SOLUK, ZEMIN))
+        boyut = 26 if metin in ("KABUL", "RED") else 16
+        self.sonuc_etiket.configure(text=metin, fg=renk[0], bg=renk[1],
+                                    font=(YAZI, boyut, "bold"))
 
     def _serit_ciz(self):
         c = self.serit
@@ -913,13 +1170,13 @@ class Uygulama(tk.Tk):
             x = 4 + i * g
             okundu = kelime and i < k
             simdiki = kelime and i == k
-            c.create_rectangle(x, y, x + g, y + g, fill="#eceef2" if okundu else ZEMIN,
-                               outline=KIRMIZI if simdiki else "#c9ced6", width=2 if simdiki else 1)
+            c.create_rectangle(x, y, x + g, y + g, fill="#e8ecf4" if okundu else ZEMIN,
+                               outline=AKTIF if simdiki else "#c9d2e0", width=2 if simdiki else 1)
             c.create_text(x + g / 2, y + g / 2, text=ch, font=f,
                           fill=SOLUK if okundu or not kelime else MUREKKEP)
         # okuma kafası
         hx = 4 + min(k, len(hucreler)) * g + (g / 2 if k < len(kelime) else 0)
-        c.create_polygon(hx - 7 * d, 4 * d, hx + 7 * d, 4 * d, hx, 18 * d, fill=KIRMIZI, outline="")
+        c.create_polygon(hx - 7 * d, 4 * d, hx + 7 * d, 4 * d, hx, 18 * d, fill=AKTIF, outline="")
 
 
 def main(regex=None, alfabe=None, hazir=None):

@@ -122,7 +122,7 @@ DFA'nın tam olması için. Kelimenin artık kabul edilme ihtimali kalmadığın
 2ⁿ, çünkü n elemanlı kümenin 2ⁿ alt kümesi vardır.
 
 **D2 ve D3 neden birleşti?**
-İkisi de kabul durumu ve a, b, c ile aynı durumlara gidiyorlar. Hiçbir kelime onları ayırt edemez.
+İkisi de kabul durumu ve geçiş satırları birebir aynı (a→D1, b→D3, c→D4). Hiçbir kelime onları ayırt edemez.
 
 **q2 ile q3 neden birleşmedi?** (ikisi de kabul)
 b ile q2 yine q2'ye (kabul), q3 ise tuzağa gider. `b` kelimesi onları ayırt eder.
@@ -141,7 +141,7 @@ Hayır. O seçeneğin üreteceği b'yi `b+` zaten üretiyor. `b+((ca)*c)?` aynı
 - [ ] El çözümü kendi el yazınızla yapıldı, fotoğraflandı
 - [ ] Program kendi regex'inizle ve hiç görmediğiniz bir regex'le denendi
 - [ ] Rapor şablonla hazırlandı, kural kutusu silindi, kapak hariç en fazla 8 sayfa
-- [ ] 5. bölümde en az 3 kabul, 2 red kelime var ve biri ε
+- [ ] Raporun kelime bölümünde (şablonun ilgili bölümü) en az 3 kabul, 2 red kelime var ve biri ε
 - [ ] İş bölümü ve imzalar tamam
 - [ ] Yapay zekâ beyanı eksiksiz
 - [ ] Zip: `ogrencino_adsoyad.zip` (Türkçe karakter ve boşluk yok)

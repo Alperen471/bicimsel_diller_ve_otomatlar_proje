@@ -27,6 +27,8 @@ Kullanım:
 import argparse
 import os
 import sys
+
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 5000))
 from collections import deque
 
 EPS = "ε"
@@ -299,6 +301,29 @@ def tablo_doldur(dfa):
     return isaret
 
 
+def ayirt_eden_kelime(dfa, p, q):
+    """p ve q durumlarını ayıran en kısa kelime (biri kabul eder, diğeri etmez).
+    Denk durumlar için None döner. Boş kelime "" olarak gelir."""
+    baslangic = (p, q)
+    ebeveyn = {baslangic: None}
+    kuyruk = deque([baslangic])
+    while kuyruk:
+        x, y = kuyruk.popleft()
+        if (x in dfa.kabuller) != (y in dfa.kabuller):
+            harfler = []
+            cift = (x, y)
+            while ebeveyn[cift] is not None:
+                cift, harf = ebeveyn[cift]
+                harfler.append(harf)
+            return "".join(reversed(harfler))
+        for s in dfa.alfabe:
+            yeni = (dfa.gecis[x][s], dfa.gecis[y][s])
+            if yeni not in ebeveyn:
+                ebeveyn[yeni] = ((x, y), s)
+                kuyruk.append(yeni)
+    return None
+
+
 def ulasilabilir(dfa):
     gorulen = {dfa.baslangic}
     kuyruk = deque([dfa.baslangic])
@@ -493,6 +518,15 @@ def dot_yaz(dosya, ad, gecisler, baslangic, kabuller, isimler):
 # ---------------------------------------------------------------------------
 
 def hepsini_kur(regex, alfabe=None):
+    if not regex.replace(" ", ""):
+        raise RegexHatasi("ifade boş; boş kelimeyi kastediyorsanız ε yazın")
+    try:
+        return _kur(regex, alfabe)
+    except RecursionError:
+        raise RegexHatasi("ifade çok uzun ya da çok iç içe (özyineleme sınırı aşıldı)") from None
+
+
+def _kur(regex, alfabe):
     agac = Ayristirici(regex).ayristir()
     semboller = agac_semboller(agac)
     if alfabe:
