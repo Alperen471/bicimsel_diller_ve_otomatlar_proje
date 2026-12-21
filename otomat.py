@@ -209,7 +209,7 @@ def hareket(nfa, durumlar, sembol):
 class DFA:
     def __init__(self, alfabe):
         self.alfabe = alfabe          # sıralı liste
-        self.isimler = []             # durum adları (D0, D1, ... / q0, q1, ...)
+        self.isimler = []             # durum adları (q0, q1, ...)
         self.gecis = []               # gecis[i][sembol] = j
         self.kabuller = set()
         self.baslangic = 0
@@ -254,7 +254,7 @@ def alt_kume(nfa, alfabe):
                 kuyruk.append(U)
             dfa.gecis[i][s] = kumeler[U]
     for i, K in enumerate(sira):
-        dfa.isimler.append(f"D{i}")
+        dfa.isimler.append(f"q{i}")
         dfa.aciklama.append(K)
         if nfa.kabul in K:
             dfa.kabuller.add(i)
@@ -379,7 +379,7 @@ def tuzak_durumlari(dfa):
 # ---------------------------------------------------------------------------
 
 def kume_yaz(k):
-    return "∅" if not k else "{" + ", ".join(map(str, sorted(k))) + "}"
+    return "∅" if not k else "{" + ", ".join(f"q{x}" for x in sorted(k)) + "}"
 
 
 def tablo_yaz(basliklar, satirlar):
@@ -396,12 +396,12 @@ def tablo_yaz(basliklar, satirlar):
 
 
 def nfa_yazdir(nfa):
-    print(f"Durum sayısı: {nfa.durum_sayisi}   Başlangıç: {nfa.baslangic}   Kabul: {nfa.kabul}")
+    print(f"Durum sayısı: {nfa.durum_sayisi}   Başlangıç: q{nfa.baslangic}   Kabul: q{nfa.kabul}")
     satirlar = []
     for d in range(nfa.durum_sayisi):
-        gecisler = ", ".join(f"--{s if s else EPS}--> {h}" for s, h in nfa.gecisler[d]) or "-"
+        gecisler = ", ".join(f"--{s if s else EPS}--> q{h}" for s, h in nfa.gecisler[d]) or "-"
         on = ("→" if d == nfa.baslangic else "") + ("*" if d == nfa.kabul else "")
-        satirlar.append([f"{on}{d}", gecisler])
+        satirlar.append([f"{on}q{d}", gecisler])
     tablo_yaz(["Durum", "Geçişler"], satirlar)
 
 
@@ -420,7 +420,7 @@ def dfa_yazdir(dfa, nfa_kumeleri=True):
         if nfa_kumeleri:
             ek = kume_yaz(dfa.aciklama[i])
         else:
-            ek = ", ".join(f"D{x}" for x in dfa.aciklama[i])
+            ek = ", ".join(f"q{x}" for x in dfa.aciklama[i])
         satirlar.append([etiket]
                         + [dfa.isimler[dfa.gecis[i][s]] for s in dfa.alfabe]
                         + ["Evet" if i in dfa.kabuller else "Hayır", ek])
@@ -428,14 +428,14 @@ def dfa_yazdir(dfa, nfa_kumeleri=True):
 
 
 def alt_kume_adimlari(nfa, dfa):
-    print(f"D0 = ε-kapanış({{{nfa.baslangic}}}) = {kume_yaz(dfa.aciklama[0])}")
+    print(f"q0 = ε-kapanış({{q{nfa.baslangic}}}) = {kume_yaz(dfa.aciklama[0])}")
     for i in range(dfa.durum_sayisi):
         K = dfa.aciklama[i]
         for s in dfa.alfabe:
             h = hareket(nfa, K, s)
             j = dfa.gecis[i][s]
-            print(f"  hareket(D{i}, {s}) = {kume_yaz(h)}  →  ε-kapanış = "
-                  f"{kume_yaz(dfa.aciklama[j])} = D{j}")
+            print(f"  hareket(q{i}, {s}) = {kume_yaz(h)}  →  ε-kapanış = "
+                  f"{kume_yaz(dfa.aciklama[j])} = q{j}")
 
 
 def isaret_tablosu_yazdir(dfa, isaret):
@@ -573,7 +573,7 @@ def main(argv=None):
         nfa_gecis = [(d, s if s else EPS, h)
                      for d in range(nfa.durum_sayisi) for s, h in nfa.gecisler[d]]
         dot_yaz(f"{args.dot}_nfa.dot", "ENFA", nfa_gecis, nfa.baslangic, [nfa.kabul],
-                [str(i) for i in range(nfa.durum_sayisi)])
+                [f"q{i}" for i in range(nfa.durum_sayisi)])
         for ad, a in (("dfa", dfa), ("min_dfa", mdfa)):
             g = [(i, s, a.gecis[i][s]) for i in range(a.durum_sayisi) for s in a.alfabe]
             dot_yaz(f"{args.dot}_{ad}.dot", ad.upper(), g, a.baslangic, a.kabuller, a.isimler)

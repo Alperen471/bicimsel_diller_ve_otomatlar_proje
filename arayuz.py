@@ -553,8 +553,8 @@ class Uygulama(tk.Tk):
 
     def _nfa_kur(self):
         nfa = self.sonuc["nfa"]
-        dugumler = [dict(id=i, ad=str(i), kabul=i == nfa.kabul, tuzak=False,
-                         ipucu=f"NFA durumu {i}   ε-kapanışı: {kume_yaz(eps_kapanis(nfa, [i]))}")
+        dugumler = [dict(id=i, ad=f"q{i}", kabul=i == nfa.kabul, tuzak=False,
+                         ipucu=f"NFA durumu q{i}   ε-kapanışı: {kume_yaz(eps_kapanis(nfa, [i]))}")
                     for i in range(nfa.durum_sayisi)]
         kenarlar = {}
         for d in range(nfa.durum_sayisi):
@@ -563,8 +563,8 @@ class Uygulama(tk.Tk):
         self.nfa_graf.ayarla(dugumler, kenarlar, nfa.baslangic)
 
         self.nfa_bilgi.configure(
-            text=f"Başlangıç: {nfa.baslangic}    Kabul: {nfa.kabul}    "
-                 f"ε-kapanış({nfa.baslangic}) = {kume_yaz(eps_kapanis(nfa, [nfa.baslangic]))}")
+            text=f"Başlangıç: q{nfa.baslangic}    Kabul: q{nfa.kabul}    "
+                 f"ε-kapanış(q{nfa.baslangic}) = {kume_yaz(eps_kapanis(nfa, [nfa.baslangic]))}")
         semboller = list(self.sonuc["dfa"].alfabe) + [EPS]
         satirlar = []
         for d in range(nfa.durum_sayisi):
@@ -573,7 +573,7 @@ class Uygulama(tk.Tk):
                 hedef = {h for x, h in nfa.gecisler[d] if (x or EPS) == s}
                 hucre.append(kume_yaz(hedef) if hedef else "-")
             on = ("→ " if d == nfa.baslangic else "") + ("* " if d == nfa.kabul else "")
-            satirlar.append(([on + str(d)] + hucre, "kabul" if d == nfa.kabul else ""))
+            satirlar.append(([on + f"q{d}"] + hucre, "kabul" if d == nfa.kabul else ""))
         tablo_kur(self.nfa_tablo, ["Durum"] + semboller, satirlar)
 
     def _dfa_modeli(self, dfa, ipucu):
@@ -606,7 +606,7 @@ class Uygulama(tk.Tk):
     def _dfa_tablolari(self):
         nfa, dfa = self.sonuc["nfa"], self.sonuc["dfa"]
         self.d0_bilgi.configure(
-            text=f"Alt küme adımları:  D0 = ε-kapanış({{{nfa.baslangic}}}) = "
+            text=f"Alt küme adımları:  q0 = ε-kapanış({{q{nfa.baslangic}}}) = "
                  f"{kume_yaz(dfa.aciklama[0])}")
         goruldu = {0}
         satirlar = []
@@ -615,8 +615,8 @@ class Uygulama(tk.Tk):
                 j = dfa.gecis[i][s]
                 yeni = j not in goruldu
                 goruldu.add(j)
-                satirlar.append(([f"D{i}", s, kume_yaz(hareket(nfa, dfa.aciklama[i], s)),
-                                  kume_yaz(dfa.aciklama[j]), f"D{j}" + ("  (yeni)" if yeni else "")],
+                satirlar.append(([f"q{i}", s, kume_yaz(hareket(nfa, dfa.aciklama[i], s)),
+                                  kume_yaz(dfa.aciklama[j]), f"q{j}" + ("  (yeni)" if yeni else "")],
                                  "yeni" if yeni else ""))
         tablo_kur(self.adim_tablo, ["Durum", "Sembol", "hareket", "ε-kapanış", "Sonuç"], satirlar,
                   [70, 70, 150, 260, 110])

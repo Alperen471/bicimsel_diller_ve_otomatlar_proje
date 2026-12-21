@@ -59,12 +59,12 @@ class GrupIfadesi(unittest.TestCase):
 
     def test_dfa_tablosu(self):
         beklenen = {
-            "D0": ("D1", "D2", "D1", False),
-            "D1": ("D1", "D1", "D1", False),
-            "D2": ("D1", "D3", "D4", True),
-            "D3": ("D1", "D3", "D4", True),
-            "D4": ("D5", "D1", "D1", True),
-            "D5": ("D1", "D1", "D4", False),
+            "q0": ("q1", "q2", "q1", False),
+            "q1": ("q1", "q1", "q1", False),
+            "q2": ("q1", "q3", "q4", True),
+            "q3": ("q1", "q3", "q4", True),
+            "q4": ("q5", "q1", "q1", True),
+            "q5": ("q1", "q1", "q4", False),
         }
         self._tablo_karsilastir(self.dfa, beklenen)
 
@@ -77,7 +77,7 @@ class GrupIfadesi(unittest.TestCase):
             "q4": ("q1", "q1", "q3", False),
         }
         self._tablo_karsilastir(self.m, beklenen)
-        self.assertEqual(self.m.aciklama[2], [2, 3])  # D2 ve D3 birleşti
+        self.assertEqual(self.m.aciklama[2], [2, 3])  # DFA q2 ve q3 birleşti
 
     def _tablo_karsilastir(self, dfa, beklenen):
         for i, ad in enumerate(dfa.isimler):
